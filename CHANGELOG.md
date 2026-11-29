@@ -2,6 +2,12 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org/); each entry links to its full release notes on GitHub, which also say how each change was tested.
 
+## [1.13.1] — 2026-11-29
+
+Dependency update only; nothing in the generator, blueprints or dashboards changed.
+
+- The generator now asks for PyYAML 6.0.4 or newer ([#33](https://github.com/davidteles/ha-wall-panel-kit/pull/33)).
+
 ## [1.13.0] — 2026-11-26
 
 Attention strip: the climate rule stated exactly, plus `always_list` ([#31](https://github.com/davidteles/ha-wall-panel-kit/pull/31)).
@@ -179,6 +185,7 @@ Wall-tablet and phone dashboards from one file.
 - **Panel blueprints:** Leaving button + countdown ("I'm staying" puts every light and speaker back), note by voice, rain soon, welcome home, admin mode that switches itself off.
 - **Theme:** Wall Panel (frosted glass, dark).
 
+[1.13.1]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.13.1
 [1.13.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.12.0
 [1.11.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.11.0
