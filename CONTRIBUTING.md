@@ -1,5 +1,7 @@
 # Contributing and branching
 
+The full rules for every stage, with and without AI, are in [SDLC.md](SDLC.md).
+
 ## Branching strategy (GitHub flow)
 
 - **`main` is protected and always releasable.** Nothing is pushed to it directly. Every change arrives as a pull request.
@@ -12,6 +14,7 @@
   | `fix/…` | Bug fixes |
   | `docs/…` | Documentation only |
   | `chore/…` | Tooling, CI, housekeeping |
+  | `release/…` | Release pull requests (version bump + `CHANGELOG.md` entry) |
 
 - **Pull requests:**
   - Must pass the checks.
@@ -29,3 +32,11 @@ Imperative and short ("Add water tank sensor"), with a body explaining *why* whe
 ## Privacy
 
 No personal data, keys, tokens, codes or private hostnames, ever. Screenshots are people-free, with maps and balances blurred.
+
+## Working with AI agents
+
+AI coding agents (Claude Code) follow the same rules, plus the agent rules in [SDLC.md](SDLC.md) (section 3) and [CLAUDE.md](CLAUDE.md):
+
+- Only the owner merges, releases, deletes or makes anything public. An agent never approves or merges a pull request.
+- Commits an agent wrote end with a `Co-Authored-By: Claude …` line, and its pull request bodies end with the "Generated with Claude Code" line.
+- An agent's "tests pass" or "released" is checked (CI, the tag), not taken on its word.
