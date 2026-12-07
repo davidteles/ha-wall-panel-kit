@@ -4,7 +4,7 @@ Rules for AI coding agents (Claude Code) working in this repository. They add to
 
 ## About this repo
 - Kind: dashboard generator + blueprints (public)
-- Tests: `pip install -r requirements_test.txt && pytest` (Python 3.13)
+- Tests: `pip install -r requirements_test.txt && pytest` (Python 3.14)
 - Checks CI runs: `python tools/render.py my_home.example.yaml`, theme YAML check, `python tools/check_blueprints.py`, `pytest -q tests/scenarios`
 - Version lives in: `CHANGELOG.md` + the release tag
 
