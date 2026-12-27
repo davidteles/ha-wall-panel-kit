@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------- helpers
 
 def slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    """The page address of a room. A name without a single a–z or digit (Кухня) gets its character codes."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "-".join(f"{ord(c):x}" for c in name if not c.isspace())
 
 
 def tile(entity: str, columns: int = 6, **extra) -> dict:
@@ -57,6 +58,18 @@ def nav_card(name: str, icon: str, path: str, secondary: str = "", color: str = 
 
 def jinja_list(entities: list[str]) -> str:
     return "[" + ", ".join(f"'{e}'" for e in entities) + "]"
+
+
+def jinja_text(text) -> str:
+    """Your own words (a name, an alert) as a quoted text inside a template: "Porte d'entrée" must not end it."""
+    return "'" + str(text).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def prepare(home: dict, base: str) -> dict:
+    """The home as the pages need it: a room's name is text (also 101), and a list left empty is an empty list."""
+    rooms = [{**room, "name": str(room["name"]), **{key: room.get(key) or [] for key in ROOM_LISTS}}
+             for room in home["rooms"]]
+    return {**home, "rooms": rooms, "_base": base}
 
 
 # ---------------------------------------------------------------- shared cards
@@ -112,10 +125,11 @@ def extra_lines(home: dict) -> str:
     """Your own lines for the attention strip: `extra_alerts: [{entity, text, state?}]`."""
     out = ""
     for a in home.get("extra_alerts") or []:
-        state = str(a.get("state", "on"))
-        text = str(a["text"]).replace("\\", "\\\\").replace("'", "\\'")
-        out += (f"{{%- if is_state('{a['entity']}', '{state}') -%}}"
-                f"{{%- set ns.items = ns.items + ['{text}'] -%}}{{%- endif -%}}\n")
+        state = a.get("state", "on")
+        if isinstance(state, bool):  # without quotes, YAML reads on and off as true and false
+            state = "on" if state else "off"
+        out += (f"{{%- if is_state('{a['entity']}', {jinja_text(state)}) -%}}"
+                f"{{%- set ns.items = ns.items + [{jinja_text(a['text'])}] -%}}{{%- endif -%}}\n")
     return out
 
 
@@ -147,7 +161,7 @@ def entry_line(home: dict) -> str:
         return ""
     return (
         f"{{%- if is_state('{e['ringing']}', 'on') -%}}"
-        f"{{%- set ns.items = ['🔔 Someone at the {e.get('name', 'door').lower()}'] + ns.items -%}}"
+        f"{{%- set ns.items = [{jinja_text('🔔 Someone at the ' + e.get('name', 'door').lower())}] + ns.items -%}}"
         "{%- endif -%}\n"
     )
 
@@ -202,7 +216,8 @@ def entry_sections(home: dict) -> list[dict]:
             "type": "custom:mushroom-template-card",
             "icon": "mdi:bell-ring",
             "color": f"{{{{ 'red' if is_state('{e['ringing']}', 'on') else 'grey' }}}}",
-            "primary": f"{{{{ 'Someone is at the {name.lower()}' if is_state('{e['ringing']}', 'on') else 'Nobody is ringing' }}}}",
+            "primary": (f"{{{{ {jinja_text('Someone is at the ' + name.lower())} if is_state('{e['ringing']}', 'on')"
+                        " else 'Nobody is ringing' }}"),
             # The helper's timestamp attribute, not its state: the state has no time zone.
             "secondary": (f"{{% set ts = state_attr('{last}', 'timestamp') %}}{{{{ ('Last ring ' ~ ts | timestamp_custom('%a %H:%M')) if ts else 'No rings yet' }}}}"
                           if last else ""),
@@ -272,7 +287,7 @@ def opened_template(e: dict) -> str:
             if str(d.get("open", "")).startswith("script.")]
     if not rows:
         return "{% set opened = '' %}{% set verb = '' %}"
-    items = ", ".join(f"('{n}', '{x}', '{c}')" for n, x, c in rows)
+    items = ", ".join(f"({jinja_text(n)}, '{x}', '{c}')" for n, x, c in rows)
     return ("{% set ns = namespace(o='', v='') %}"
             f"{{% for n, x, c in [{items}] %}}{{% set t = state_attr(x, 'last_triggered') %}}"
             "{% if t and (now() - t).total_seconds() < 30 %}{% set ns.o = n %}{% set ns.v = 'sent' %}"
@@ -372,7 +387,7 @@ def alarm_overlay(home: dict) -> list[dict]:
         "primary": f"{{{{ 'Enter your PIN' if is_state('{alarm}', 'pending') else 'The alarm is going off' }}}}",
         "secondary": what + f"{{% if is_state('{alarm}', 'pending') %}}{{{{ what[:1] | upper ~ what[1:] }}}} opened while the alarm was on."
                      " Turn it off before the countdown ends.{% else %}"
-                     f"Set off by {{{{ what }}}} at {{{{ as_local(states['{alarm}'].last_changed).strftime('%H:%M') }}}}."
+                     f"Set off by {{{{ what }}}}{{% if states['{alarm}'] %}} at {{{{ as_local(states['{alarm}'].last_changed).strftime('%H:%M') }}}}{{% endif %}}."
                      " Enter your PIN to turn it off.{% endif %}",
         "icon": f"{{{{ 'mdi:shield-alert' if is_state('{alarm}', 'pending') else 'mdi:alarm-light' }}}}",
         "icon_color": "red",
@@ -483,6 +498,7 @@ def match_card(home: dict) -> list[dict]:
         "{%- set k = state_attr(e, 'date') | as_datetime(none) -%}\n"
         "{%- set g1 = state_attr(e, t ~ '_score') -%}{%- set g2 = state_attr(e, o ~ '_score') -%}\n"
         + goal +
+        "{% if s in ['PRE', 'IN', 'POST'] %}"  # offline: no card, instead of a made-up 0-0
         "<table><tr>\n"
         "<td><img src=\"{{ state_attr(e, t ~ '_logo') }}\"></td>\n"
         "<td><h2>{% if s == 'PRE' %}{{ (k | as_local).strftime('%H:%M') if k else '–' }}"
@@ -494,7 +510,7 @@ def match_card(home: dict) -> list[dict]:
         "{% elif ht %}<font color=\"#f5b942\">● Half time</font>{% elif s == 'IN' %}<font color=\"#ff5a5a\">● Live</font>"
         "{% elif s == 'POST' %}Full time{% else %}{{ 'Today' if k and (k | as_local).date() == now().date() else '' }}{% endif %}</b>"
         "<br>{{ state_attr(e, 'league_name') or '' }}</td>\n"
-        "</tr></table>\n"
+        "</tr></table>{% endif %}\n"
     )
     inner = (
         "table, tr, th, td { border: none !important; background: none !important; }\n"
@@ -514,6 +530,7 @@ def match_card(home: dict) -> list[dict]:
         # Home Assistant follows the entities the template reads by itself; entity_id just names the card's subject.
         "entity_id": [watched],
         "content": content,
+        "show_empty": False,
         "grid_options": {"columns": 12},
         "visibility": [{"condition": "state", "entity": m["window"], "state": "on"}],
         "card_mod": {"style": {
@@ -793,7 +810,8 @@ def home_sections(home: dict, phone: bool) -> list[dict]:
     for room in home["rooms"]:
         secondary = ""
         if room.get("temperature"):
-            secondary = f"{{{{ states('{room['temperature']}') }}}} °C"
+            t = room["temperature"]
+            secondary = f"{{{{ states('{t}', with_unit=True) if states('{t}') | is_number else '' }}}}"
         rooms.append(nav_card(room["name"], room.get("icon", "mdi:door"),
                               f"{home['_base']}/{slug(room['name'])}", secondary))
     sections.append({"type": "grid", "cards": rooms})
@@ -872,7 +890,7 @@ def navbar(home: dict) -> dict:
 
 
 def tablet(home: dict) -> dict:
-    home = {**home, "_base": "/wall-panel"}
+    home = prepare(home, "/wall-panel")
     views = []
     for path, title, icon, sections in pages(home):
         views.append({"title": title, "path": path, "icon": icon, "type": "sections", "max_columns": 4,
@@ -891,7 +909,7 @@ def tablet(home: dict) -> dict:
             cond += f" && !is_state('{t['admin_toggle']}', 'on')"
         dash["kiosk_mode"] = {"hide_header": f"[[[ {cond} ]]]", "hide_sidebar": f"[[[ {cond} ]]]"}
     if t.get("screensaver"):
-        s = t["screensaver"]
+        s = t["screensaver"] if isinstance(t["screensaver"], dict) else {}  # `screensaver: true` = just the clock
         dash["wallpanel"] = {
             "enabled": True,
             "idle_time": int(s.get("idle_seconds", 180)),
@@ -904,7 +922,7 @@ def tablet(home: dict) -> dict:
 
 
 def phone(home: dict) -> dict:
-    home = {**home, "_base": "/phone-home"}
+    home = prepare(home, "/phone-home")
     bar = navbar(home)
     views = []
     for path, title, icon, sections in pages(home):
@@ -933,6 +951,8 @@ ROOM_LISTS = ("lights", "covers", "other")
 RESERVED = {"home", "rooms", "security", "energy", "entry"}
 ENTRY_SINGLE = ("ringing", "last_ring", "camera", "speaker", "tts")
 POPUPS = ("card", "browser_mod", "none")
+PANEL_KEYS = ("leaving_script", "leaving_timer", "note", "note_from", "rain_at", "last_arrival")
+BLOCKS = {"panel": PANEL_KEYS, "energy": ("power_now", "energy_today"), "tablet": ("admin_toggle",)}
 LAUNDRY_KEYS = ("waiting", "finished_at", "advice", "place", "script", "on_rack", "rain_alert")
 OPENERS = ("script", "lock", "button", "input_button", "cover")
 
@@ -950,8 +970,23 @@ def check(home) -> list[str]:
     for key in SINGLE:
         if home.get(key):
             entity(key, home[key])
-    for i, person in enumerate(home.get("people") or []):
+    people = home.get("people") or []
+    if not isinstance(people, list):
+        errors.append("people: must be a list, e.g. [person.alex]")
+        people = []
+    for i, person in enumerate(people):
         entity(f"people[{i}]", person)
+    for name, keys in BLOCKS.items():
+        block = home.get(name)
+        if block is not None and not isinstance(block, dict):
+            errors.append(f"{name}: must be a mapping (for example with {keys[0]}: …)")
+            continue
+        for key in keys:
+            if (block or {}).get(key):
+                entity(f"{name} {key}", block[key])
+    leaving = home.get("panel") if isinstance(home.get("panel"), dict) else {}
+    if bool(leaving.get("leaving_script")) != bool(leaving.get("leaving_timer")):
+        errors.append("panel: set 'leaving_script' and 'leaving_timer' together (or neither)")
     mt = home.get("match")
     if mt is not None:
         if not isinstance(mt, dict):
@@ -1011,7 +1046,7 @@ def check(home) -> list[str]:
                         entity(f"entry doors[{j}] ({door['name']}) confirm", door["confirm"])
                         if str(door["confirm"]).split(".")[0] not in ("binary_sensor", "lock", "cover"):
                             errors.append(f"entry doors[{j}] ({door['name']}): 'confirm' must be a binary_sensor, lock or cover")
-                    if isinstance(door["open"], str) and door["open"].split(".")[0] not in OPENERS:
+                    if ENTITY.match(str(door["open"])) and door["open"].split(".")[0] not in OPENERS:
                         errors.append(f"entry doors[{j}] ({door['name']}): 'open' must be a script, lock, button or cover "
                                       "(for a relay switch, use the entry_open script blueprint)")
     take = home.get("alarm_takeover")
