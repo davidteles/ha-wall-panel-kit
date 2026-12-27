@@ -8,7 +8,7 @@ blueprint:
     - **Countdown ends:** the alarm arms away (if you have one), the way-out
       lights go off, and the outside light a few minutes later — time to get to
       the car. If the alarm refuses to arm (a window open…) you're told what's
-      open.
+      open, and also when Home Assistant can't read the alarm.
 
     - **Cancelled ("I'm staying"):** every light and speaker goes back to
       exactly how it was before you pressed Leaving.
@@ -61,6 +61,7 @@ variables:
   scene_id: !input scene_id
   notify_action: !input notify_action
   scene_entity: "scene.{{ scene_id }}"
+  not_on: [disarmed, unavailable, unknown]
 
 triggers:
   - trigger: event
@@ -103,36 +104,45 @@ actions:
             then:
               - action: homeassistant.turn_off
                 target: { entity_id: "{{ way_out | select('is_state', 'on') | list }}" }
-          - if:
-              - condition: template
-                value_template: "{{ alarm | length > 0 and is_state(alarm, 'disarmed') }}"
-            then:
-              - action: alarm_control_panel.alarm_arm_away
-                target: { entity_id: "{{ alarm }}" }
-                data: "{{ {'code': alarm_code} if alarm_code else {} }}"
-                continue_on_error: true
-              - wait_template: "{{ not is_state(alarm, 'disarmed') }}"
-                timeout: { seconds: 15 }
-              - if:
+          - parallel:
+              - alias: Arm, and say so if it didn't work
+                if:
                   - condition: template
-                    value_template: "{{ is_state(alarm, 'disarmed') }}"
+                    value_template: "{{ alarm | length > 0 and states(alarm) in not_on }}"
                 then:
-                  - action: "{{ notify_action }}"
-                    data:
-                      title: "🔓 The alarm did not turn on"
-                      message: >-
-                        {% set os = state_attr(alarm, 'open_sensors') or {} %}
-                        {% set names = os.keys() | map('state_attr', 'friendly_name') | reject('none') | list %}
-                        {{ ('Still open: ' ~ names | join(', ') ~ '. ') if names else '' }}Close it and arm the alarm from the app.
-                      data: { tag: leaving-alarm, push: { interruption-level: time-sensitive } }
-          - if:
-              - condition: template
-                value_template: "{{ outside | length > 0 and is_state(outside, 'on') }}"
-            then:
-              - delay: "{{ outside_delay }}"
-              - if:
+                  - action: alarm_control_panel.alarm_arm_away
+                    target: { entity_id: "{{ alarm }}" }
+                    data: "{{ {'code': alarm_code} if alarm_code else {} }}"
+                    continue_on_error: true
+                  - wait_template: "{{ states(alarm) not in not_on }}"
+                    timeout: { seconds: 15 }
+                  - alias: An exit delay is not "on" yet, so wait for how it ends
+                    wait_template: "{{ not is_state(alarm, 'arming') }}"
+                    timeout: { minutes: 5 }
+                  - if:
+                      - condition: template
+                        value_template: "{{ states(alarm) in not_on }}"
+                    then:
+                      - action: "{{ notify_action }}"
+                        data:
+                          title: >-
+                            {{ "🔓 The alarm is not on" if is_state(alarm, 'disarmed') else "⚠️ Couldn't confirm the alarm" }}
+                          message: >-
+                            {% set os = state_attr(alarm, 'open_sensors') or {} %}
+                            {% set names = os.keys() | map('state_attr', 'friendly_name') | reject('none') | list %}
+                            {% if not is_state(alarm, 'disarmed') %}Home Assistant can't read the alarm. Check it in its own app.
+                            {% elif names %}Still open: {{ names | join(', ') }}. Close it and arm the alarm from the app.
+                            {% else %}If nobody is home, arm it from the app.{% endif %}
+                          data: { tag: leaving-alarm, push: { interruption-level: time-sensitive } }
+              - alias: The outside light goes off a little later
+                if:
                   - condition: template
-                    value_template: "{{ is_state(outside, 'on') }}"
+                    value_template: "{{ outside | length > 0 and is_state(outside, 'on') }}"
                 then:
-                  - action: homeassistant.turn_off
-                    target: { entity_id: "{{ outside }}" }
+                  - delay: "{{ outside_delay }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ is_state(outside, 'on') }}"
+                    then:
+                      - action: homeassistant.turn_off
+                        target: { entity_id: "{{ outside }}" }

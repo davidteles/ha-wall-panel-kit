@@ -24,7 +24,7 @@ The conventions behind these dashboards. They keep a wall tablet calm and a phon
 ## Look
 
 - **Wall Panel theme:** frosted-glass cards (`backdrop-filter: blur(18px)`) over a photo or gradient view background, 20 px corners, soft shadows; works in light and dark mode.
-- **Colour means state:** amber = lights on, red = needs action, grey = idle. Don't colour for decoration.
+- **Color means state:** amber = lights on, red = needs action, grey = idle. Don't color for decoration.
 
 ## Safety
 

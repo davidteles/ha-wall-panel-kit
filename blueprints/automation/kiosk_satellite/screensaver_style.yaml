@@ -15,7 +15,8 @@ blueprint:
 
     When **nobody is home** the screen goes black and off. When the tablet shows
     your **guest page** (e.g. a babysitter page), only the clock shows, never
-    family photos. Create a Dropdown helper with exactly those four options.
+    family photos. If the tablet was offline when something changed, it catches up
+    when it is back. Create a Dropdown helper with exactly those four options.
   domain: automation
   source_url: https://github.com/davidteles/ha-wall-panel-kit/blob/main/blueprints/automation/kiosk_satellite/screensaver_style.yaml
   input:
@@ -67,6 +68,8 @@ trigger_variables:
 
 variables:
   style: !input style
+  schedule_switch: !input schedule_switch
+  mode_select: !input mode_select
   zone_entity: !input home_zone
   page: !input current_page
   guest_path: !input guest_path
@@ -93,60 +96,50 @@ triggers:
     value_template: "{{ page != '' and guest_path in states(page) }}"
   - trigger: template
     value_template: "{{ page != '' and guest_path not in states(page) and states(page) not in ['unknown', 'unavailable'] }}"
+  - alias: The tablet is back and may have missed a change
+    trigger: state
+    entity_id: !input mode_select
+    from: unavailable
+    not_to: unknown
+    for: { seconds: 5 }
+    id: back
 
 actions:
   - variables:
       away: "{{ states(zone_entity) | int(1) == 0 and not guest_home }}"
       guest: "{{ page != '' and guest_path in states(page) }}"
       chosen: "{{ states(style) }}"
+      by_schedule: "{{ not guest and not away and chosen not in ['No photos', 'Photos day and night', 'Screen off'] }}"
+      wanted: >-
+        {{ 'Clock' if guest or (chosen == 'No photos' and not away)
+           else 'Black' if away or chosen == 'Screen off'
+           else photos_option }}
+  - alias: Back from a dropout with nothing missed → leave it (at night the schedule shows another screensaver)
+    condition: template
+    value_template: >-
+      {{ trigger.id != 'back' or is_state(schedule_switch, 'on') != by_schedule
+         or not (by_schedule or is_state(mode_select, wanted)) }}
   - choose:
-      - conditions: "{{ guest }}"
+      - alias: Auto → the tablet's own schedule decides
+        conditions: "{{ by_schedule }}"
         sequence:
-          - action: switch.turn_off
-            target: { entity_id: !input schedule_switch }
           - action: select.select_option
             target: { entity_id: !input mode_select }
-            data: { option: Clock }
+            data: { option: "{{ wanted }}" }
             continue_on_error: true
-      - conditions: "{{ away }}"
-        sequence:
-          - action: switch.turn_off
+          - action: switch.turn_on
             target: { entity_id: !input schedule_switch }
-          - action: select.select_option
-            target: { entity_id: !input mode_select }
-            data: { option: Black }
-            continue_on_error: true
+    default:
+      - action: switch.turn_off
+        target: { entity_id: !input schedule_switch }
+      - action: select.select_option
+        target: { entity_id: !input mode_select }
+        data: { option: "{{ wanted }}" }
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ away and not guest }}"
+        then:
           - action: light.turn_off
             target: { entity_id: !input screen_light }
             continue_on_error: true
-      - conditions: "{{ chosen == 'No photos' }}"
-        sequence:
-          - action: switch.turn_off
-            target: { entity_id: !input schedule_switch }
-          - action: select.select_option
-            target: { entity_id: !input mode_select }
-            data: { option: Clock }
-            continue_on_error: true
-      - conditions: "{{ chosen == 'Photos day and night' }}"
-        sequence:
-          - action: switch.turn_off
-            target: { entity_id: !input schedule_switch }
-          - action: select.select_option
-            target: { entity_id: !input mode_select }
-            data: { option: "{{ photos_option }}" }
-            continue_on_error: true
-      - conditions: "{{ chosen == 'Screen off' }}"
-        sequence:
-          - action: switch.turn_off
-            target: { entity_id: !input schedule_switch }
-          - action: select.select_option
-            target: { entity_id: !input mode_select }
-            data: { option: Black }
-            continue_on_error: true
-    default:
-      - action: select.select_option
-        target: { entity_id: !input mode_select }
-        data: { option: "{{ photos_option }}" }
-        continue_on_error: true
-      - action: switch.turn_on
-        target: { entity_id: !input schedule_switch }

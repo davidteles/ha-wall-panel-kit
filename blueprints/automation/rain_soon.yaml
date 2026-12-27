@@ -4,7 +4,9 @@ blueprint:
     Every 15 minutes, reads your weather integration's hourly forecast and
     stores when the first rain is expected in the next few hours ("now",
     "17:40", or empty when it stays dry) in a Text helper. A wall panel can
-    show it next to the door — "☔ Rain from 17:40, take an umbrella".
+    show it next to the door — "☔ Rain from 17:40, take an umbrella". When the
+    weather can't be read for an hour, the text is cleared, so an old time
+    never stays on the panel.
 
 
     **Create first:** a Text helper, e.g. "Rain at".
@@ -45,17 +47,33 @@ actions:
     target: { entity_id: "{{ weather }}" }
     data: { type: hourly }
     response_variable: fc
-  - action: input_text.set_value
-    target: { entity_id: "{{ target }}" }
-    data:
-      value: >-
-        {%- set ns = namespace(t='') -%}
-        {%- for f in fc[weather].forecast if not ns.t -%}
-          {%- set dt = as_local(as_datetime(f.datetime)) -%}
-          {%- if dt <= now() + timedelta(hours=hours | int) and dt >= now() - timedelta(minutes=59)
-                and (f.condition in ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy', 'hail']
-                     or (f.precipitation_probability | default(0) | float(0)) >= probability | float) -%}
-            {%- set ns.t = 'now' if dt <= now() else dt.strftime('%H:%M') -%}
-          {%- endif -%}
-        {%- endfor -%}
-        {{ ns.t }}
+    continue_on_error: true
+  - variables:
+      forecast: "{{ ((fc | default({}, true)).get(weather) or {}).get('forecast') or [] }}"
+  - if:
+      - condition: template
+        value_template: "{{ forecast | count > 0 }}"
+    then:
+      - action: input_text.set_value
+        target: { entity_id: "{{ target }}" }
+        data:
+          value: >-
+            {%- set ns = namespace(t='') -%}
+            {%- for f in forecast if not ns.t -%}
+              {%- set dt = as_local(as_datetime(f.datetime)) -%}
+              {%- if dt <= now() + timedelta(hours=hours | int) and dt >= now() - timedelta(minutes=59)
+                    and (f.condition in ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy', 'hail']
+                         or (f.precipitation_probability | default(0, true) | float(0)) >= probability | float) -%}
+                {%- set ns.t = 'now' if dt <= now() else dt.strftime('%H:%M') -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.t }}
+    else:
+      # No forecast is not "no rain". Keep the last answer for an hour, then stop showing it.
+      - condition: template
+        value_template: >-
+          {{ states(target) not in ['', 'unknown', 'unavailable']
+             and now() - states[target].last_reported > timedelta(hours=1) }}
+      - action: input_text.set_value
+        target: { entity_id: "{{ target }}" }
+        data: { value: "" }

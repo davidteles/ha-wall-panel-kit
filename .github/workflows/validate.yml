@@ -50,5 +50,5 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
-      - name: Scenario tests (the real Entry blueprints in a test Home Assistant)
+      - name: Scenario tests (the real blueprints and dashboard templates in a test Home Assistant)
         run: pytest -q tests/scenarios

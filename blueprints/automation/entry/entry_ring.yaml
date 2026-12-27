@@ -123,10 +123,12 @@ variables:
        or ([notify_input] if notify_input else []) }}
   phone_page: !input phone_page
   door_names: "{{ door_list | map('state_attr', 'friendly_name') | map('default', 'Door') | list }}"
+  # Part of the phone buttons' names, so a button only opens doors of the automation that sent it.
+  own: "{{ this.entity_id.split('.')[1] }}"
   phone_actions: >-
     {% set ns = namespace(a=[]) %}
     {% for d in door_list %}
-      {% set ns.a = ns.a + [{'action': 'ENTRY_OPEN_' ~ loop.index0, 'title': 'Open ' ~ (state_attr(d, 'friendly_name') or 'door') | lower,
+      {% set ns.a = ns.a + [{'action': 'ENTRY_OPEN_' ~ loop.index0 ~ '_' ~ own, 'title': 'Open ' ~ (state_attr(d, 'friendly_name') or 'door') | lower,
                              'authenticationRequired': true, 'destructive': true}] %}
     {% endfor %}
     {{ ns.a }}
@@ -163,6 +165,10 @@ triggers:
     from: "on"
     to: "off"
     id: dismissed
+  - alias: A restart loses the ring time, so the red card would stay
+    trigger: homeassistant
+    event: start
+    id: restarted
 
 conditions:
   - alias: A real ring, or a door button from our notification
@@ -180,7 +186,7 @@ conditions:
           {{ 'ring' not in types or trigger.to_state.attributes.event_type == 'ring' }}
         {% else %}true{% endif %}
       {% elif trigger.id == 'phone_button' %}
-        {{ (trigger.event.data.action | default('')).startswith('ENTRY_OPEN_') }}
+        {{ (trigger.event.data.action | default('')) is match('ENTRY_OPEN_[0-9]+_' ~ own ~ '$') }}
       {% else %}true{% endif %}
 
 actions:
@@ -227,7 +233,7 @@ actions:
         conditions: [{ condition: trigger, id: phone_button }]
         sequence:
           - variables:
-              index: "{{ trigger.event.data.action.replace('ENTRY_OPEN_', '') | int(-1) }}"
+              index: "{{ trigger.event.data.action.split('_')[2] | int(-1) }}"
           - condition: template
             value_template: "{{ 0 <= index < door_list | count }}"
           - action: script.turn_on
@@ -253,6 +259,16 @@ actions:
                     message: "at {{ now().strftime('%H:%M') }}"
                     data: { tag: entry-ring, group: entry, push: { interruption-level: passive } }
           - delay: "{{ close_after_open }}"
+          - action: input_boolean.turn_off
+            target: { entity_id: "{{ ringing_entity }}" }
+
+      - alias: Home Assistant restarted during a ring → stop ringing
+        conditions:
+          - condition: trigger
+            id: restarted
+          - condition: template
+            value_template: "{{ is_state(ringing_entity, 'on') }}"
+        sequence:
           - action: input_boolean.turn_off
             target: { entity_id: "{{ ringing_entity }}" }
 

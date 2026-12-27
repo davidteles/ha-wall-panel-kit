@@ -37,7 +37,7 @@ blueprint:
       selector: { duration: {} }
     alarm:
       name: Alarm (optional)
-      description: The countdown only starts while the alarm is disarmed.
+      description: No countdown when the alarm is already on.
       default: []
       selector: { entity: { domain: alarm_control_panel } }
     scene_id:
@@ -58,28 +58,38 @@ variables:
   alarm: !input alarm
   scene_id: !input scene_id
   dark_and_outside_off: "{{ outside | length > 0 and is_state('sun.sun', 'below_horizon') and is_state(outside, 'off') }}"
+  counting: "{{ is_state(timer, 'active') }}"
+  alarm_already_on: "{{ alarm | length > 0 and states(alarm) not in ['disarmed', 'unavailable', 'unknown'] }}"
+  lights_off: "{{ lights | reject('in', way_out) | list }}"
   snapshot: >-
-    {{ ((lights + way_out) | select('is_state', 'on') | list)
+    {{ ((lights + way_out) | unique | select('is_state', 'on') | list)
        + (speakers | select('is_state', 'playing') | list)
        + ([outside] if dark_and_outside_off else []) }}
 
 sequence:
-  - alias: Remember what was on, so Cancel can restore it
-    if:
-      - condition: template
-        value_template: "{{ snapshot | count > 0 }}"
-    then:
-      - action: scene.create
-        data:
-          scene_id: "{{ scene_id }}"
-          snapshot_entities: "{{ snapshot }}"
+  - alias: Remember what was on, so Cancel can restore it (a second press keeps the first memory)
+    choose:
+      - conditions: "{{ counting }}"
+        sequence: []
+      - conditions: "{{ snapshot | count > 0 and not alarm_already_on }}"
+        sequence:
+          - action: scene.create
+            data:
+              scene_id: "{{ scene_id }}"
+              snapshot_entities: "{{ snapshot }}"
+      - alias: Nothing to remember, so forget one from another day
+        conditions: "{{ states['scene.' ~ scene_id] is not none }}"
+        sequence:
+          - action: scene.delete
+            target: { entity_id: "scene.{{ scene_id }}" }
+            continue_on_error: true
   - alias: Lights off (not the way out)
     if:
       - condition: template
-        value_template: "{{ lights | count > 0 }}"
+        value_template: "{{ lights_off | count > 0 }}"
     then:
       - action: homeassistant.turn_off
-        target: { entity_id: "{{ lights }}" }
+        target: { entity_id: "{{ lights_off }}" }
         continue_on_error: true
   - alias: Dark → light the way out
     if:
@@ -98,7 +108,7 @@ sequence:
         continue_on_error: true
   - if:
       - condition: template
-        value_template: "{{ alarm | length == 0 or is_state(alarm, 'disarmed') }}"
+        value_template: "{{ not alarm_already_on }}"
     then:
       - action: timer.start
         target: { entity_id: "{{ timer }}" }

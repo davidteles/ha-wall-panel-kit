@@ -481,3 +481,90 @@ def test_always_list_goes_into_the_strip():
     home = copy.deepcopy(ONE_ROOM)
     home["always_list"] = ["binary_sensor.hub_window"]
     assert "s.entity_id in ['binary_sensor.hub_window'] or not (dev" in render.alert_strip(home)["content"]
+
+
+# --- What people really write in my_home.yaml -------------------------------------------------
+
+def _strip(dashboard: dict) -> str:
+    view = next(v for v in dashboard["views"] if v["path"] == "home")
+    return next(c["content"] for c in all_cards({"views": [view]})
+                if c.get("type") == "markdown" and "nobody home" in c.get("content", ""))
+
+
+@pytest.mark.parametrize("build", [render.tablet, render.phone])
+def test_a_key_left_empty_is_the_same_as_no_key(build):
+    home = yaml.safe_load("""
+        title: Home
+        weather: weather.home
+        people:
+        rooms:
+          - name: Hall
+            lights:
+            covers:
+            other:
+    """)
+    assert render.check(home) == []
+    assert [v["path"] for v in build(home)["views"]] == ["home", "rooms", "hall"]
+
+
+@pytest.mark.parametrize("written,state", [("off", "off"), ("on", "on"), ("no", "no"), ("replace", "replace"), ("5", "5")])
+def test_a_state_without_quotes_in_extra_alerts(written, state):
+    """YAML reads off as false and on as true."""
+    home = copy.deepcopy(ONE_ROOM)
+    home["extra_alerts"] = yaml.safe_load(f"[{{entity: switch.freezer, text: Freezer, state: {written}}}]")
+    if written == "no":
+        state = "off"  # the same as off for YAML; Home Assistant only knows on and off
+    assert f"is_state('switch.freezer', '{state}')" in _strip(render.tablet(home))
+
+
+@pytest.mark.parametrize("build", [render.tablet, render.phone])
+def test_every_room_name_gets_a_page_of_its_own(build):
+    home = {**copy.deepcopy(ONE_ROOM), "rooms": yaml.safe_load("[{name: Кухня}, {name: 客厅}, {name: 101}, {name: Hall}]")}
+    assert render.check(home) == []
+    dash = build(home)
+    paths = [v["path"] for v in dash["views"]]
+    assert all(paths) and len(set(paths)) == len(paths), paths
+    assert paths[-2:] == ["101", "hall"]
+    assert {v["title"] for v in dash["views"]} >= {"Кухня", "客厅", "101", "Hall"}
+    base = "/wall-panel" if build is render.tablet else "/phone-home"
+    assert {link for link in links(dash) if link.startswith(base)} <= {f"{base}/{path}" for path in paths}
+
+
+def _entities(value, path=()):
+    """(path, entity id) for everything in the example that looks like an entity id."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _entities(item, (*path, key))
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from _entities(item, (*path, i))
+    elif isinstance(value, str) and render.ENTITY.match(value):
+        yield path, value
+
+
+@pytest.mark.parametrize("path", [p for p, _ in _entities(FULL)], ids=lambda p: ".".join(map(str, p)))
+def test_every_mistyped_entity_is_named(path):
+    home = copy.deepcopy(FULL)
+    place = home
+    for key in path[:-1]:
+        place = place[key]
+    place[path[-1]] = "kitchen lamp"
+    assert any("kitchen lamp" in e for e in render.check(home)), render.check(home)
+
+
+@pytest.mark.parametrize("line,key", [("energy: true", "energy"), ("panel: input_text.note", "panel"),
+                                       ("tablet: true", "tablet"), ("people: person.alex", "people")])
+def test_a_block_written_as_one_value_is_named(line, key):
+    errors = render.check({**copy.deepcopy(ONE_ROOM), **yaml.safe_load(line)})
+    assert len(errors) == 1 and errors[0].startswith(f"{key}: must be"), errors
+
+
+def test_screensaver_true_is_just_the_clock():
+    home = {**copy.deepcopy(ONE_ROOM), "tablet": {"screensaver": True}}
+    assert render.check(home) == []
+    assert render.tablet(home)["wallpanel"]["cards"][0]["type"] == "clock"
+
+
+def test_the_leaving_button_needs_its_timer():
+    home = {**copy.deepcopy(ONE_ROOM), "panel": {"leaving_script": "script.leaving"}}
+    assert any("leaving_timer" in e for e in render.check(home))
