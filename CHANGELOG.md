@@ -2,6 +2,21 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org/); each entry links to its full release notes on GitHub, which also say how each change was tested.
 
+## [1.14.0] — 2026-12-27
+
+Panel rules and dashboards that survive restarts and dropouts ([#41](https://github.com/davidteles/ha-wall-panel-kit/pull/41)).
+
+- **Admin mode and notes by voice:** a restart lost their timer, so they stayed for good. Admin mode is now off after a restart, and an old note is cleared.
+- **Rain soon:** the last rain time is cleared after an hour without a forecast.
+- **Leaving:** pressing the button twice no longer brings back the wrong lights. Lights in both lists stay on for the way out. There is a countdown also when the alarm is offline, and you are told when the alarm isn't on after its exit delay, or can't be read.
+- **Entry, someone rang:** with two ring automations, *Open* on a phone opened a door of **both**. A button now only opens its own door. The red card also goes away after a restart during a ring.
+- **Kiosk Satellite:** *Keep awake* leaves a hold you set by hand alone, and lets go when a tablet that was offline is back. *Kiosk mode policy* and *Screensaver style* catch up when the tablet is back. *Alarm photo* says so when there is no photo.
+- **Dashboard generator:** names with an apostrophe, room names in other alphabets, an empty `lights:` and `state: on` without quotes now work. Rooms no longer show "unavailable °C", and °F stays °F. The match strip no longer shows a made-up 0-0. Mistakes in `panel:`, `energy:` and `tablet:` are named too.
+- **Housekeeping:** PyYAML 6.0.5 or newer ([#39](https://github.com/davidteles/ha-wall-panel-kit/pull/39)), the dashboard's Marketplace link in the docs ([#38](https://github.com/davidteles/ha-wall-panel-kit/pull/38)), SDLC rules and an AI-agent guide ([#36](https://github.com/davidteles/ha-wall-panel-kit/pull/36)), and tests on Python 3.14 ([#37](https://github.com/davidteles/ha-wall-panel-kit/pull/37)).
+- **Tests:** 207, up from 99, on Home Assistant 2026.10.4 and 2026.12.3. They run the real blueprints and every template of both dashboards. All 16 blueprints are also accepted by a real, throw-away Home Assistant 2026.12.3. Not tried with a real tablet, alarm or doorbell.
+
+_Upgrading:_ re-import the blueprints and run the generator again. If an automation of your own listens for `ENTRY_OPEN_0`, that name now ends with the ring automation's id, for example `ENTRY_OPEN_0_entry_someone_rang`.
+
 ## [1.13.1] — 2026-11-29
 
 Dependency update only; nothing in the generator, blueprints or dashboards changed.
@@ -185,6 +200,7 @@ Wall-tablet and phone dashboards from one file.
 - **Panel blueprints:** Leaving button + countdown ("I'm staying" puts every light and speaker back), note by voice, rain soon, welcome home, admin mode that switches itself off.
 - **Theme:** Wall Panel (frosted glass, dark).
 
+[1.14.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.14.0
 [1.13.1]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.13.1
 [1.13.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteles/ha-wall-panel-kit/releases/tag/v1.12.0
