@@ -13,12 +13,12 @@ Extras for a wall tablet running [Kiosk Satellite](https://kiosksatellite.com) w
 
 ## Blueprints
 
-- **Keep the tablet awake while it matters:** the screen stays on while the alarm counts down, a Leaving timer runs or the voice assistant talks; it lets go 20 s later, only if it held it.
+- **Keep the tablet awake while it matters:** the screen stays on while the alarm counts down, a Leaving timer runs or the voice assistant talks; it lets go 20 s later, only if it held it: a hold you set by hand stays. If the tablet or Home Assistant was offline at that moment, it catches up afterward.
 - **Keep a countdown visible over Now Playing:** closes the full-screen player while a countdown runs, so *Cancel* stays reachable.
 - **Kiosk mode policy:** a dropdown decides kiosk mode — Always on, Always off, or Auto (back on by itself a few minutes after someone leaves it).
-- **Screensaver style, away and guest mode:** one dropdown for the screensaver; black and off when nobody is home; clock only (no family photos) while the guest page is open.
+- **Screensaver style, away and guest mode:** one dropdown for the screensaver; black and off when nobody is home; clock only (no family photos) while the guest page is open. If the tablet was offline when something changed (you came home, for example), it catches up when it is back.
 - **Tablet announcement** (script): call it from any automation with a title and message to show a banner with a chime; add `speak: true` to read it out (needs a text-to-speech engine, e.g. Piper). Skipped when nobody is home or in quiet hours unless you pass `force: true`. Kiosk Satellite's notification action needs every field, even empty ones — the script sends them all.
-- **Camera photo when the alarm goes off:** turn on the tablet camera in Kiosk Satellite first; the photo goes to your phones as a time-sensitive notification, and a copy can be kept in a media folder.
+- **Camera photo when the alarm goes off:** turn on the tablet camera in Kiosk Satellite first; the photo goes to your phones as a time-sensitive notification, and a copy can be kept in a media folder. If the tablet is offline, the notification says that there is no photo.
 - **Clean the screen** (script): lockdown mode for a minute; seven fast taps still exit early.
 
 Example call from an automation:

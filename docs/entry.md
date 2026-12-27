@@ -43,7 +43,7 @@ Anything that shows up in Home Assistant works. The kit needs three things from 
 - Where there is no integration, a common approach is a small relay (for example a Shelly) on the handset's door-release contact, and a sensor on its ring signal. Then `opener` is the relay `switch`, with a 1–3 s pulse.
 - **The intercom belongs to the building.** Ask the building management or an installer before you open the handset or connect anything to the bus.
 
-**One automation per entrance.** The building panel and your own front door can share one (list both under *What rings*), or each can have its own with its own camera and buttons.
+**One automation per entrance.** The building panel and your own front door can share one (list both under *What rings*), or each can have its own with its own camera and buttons. The **Open** buttons on a phone only open the doors of the automation that sent the notification.
 
 ## Set it up
 
