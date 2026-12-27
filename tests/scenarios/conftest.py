@@ -18,6 +18,19 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 REPO = Path(__file__).resolve().parents[2]
+START = "2026-06-01 15:01:00+00:00"
+
+
+@pytest.fixture(autouse=True)
+def _same_start_time(freezer) -> None:
+    """Every test starts at the same time, so a real clock crossing a full quarter hour can't change a result."""
+    freezer.move_to(START)
+
+
+@pytest.fixture
+def expected_lingering_timers() -> bool:
+    """Tests end with automations still waiting (a time pattern, a 'for:'): expected here, so only logged."""
+    return True
 
 
 @pytest.fixture

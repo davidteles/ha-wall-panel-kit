@@ -4,8 +4,9 @@ blueprint:
     When the alarm triggers, the tablet takes a photo with its front camera and
     your phones get it as a time-sensitive notification. A copy can be saved in
     a media folder (the phones get that saved file: press and hold the
-    notification to see it). Uses the camera and snapshot button that Kiosk Satellite
-    adds when its camera is turned on.
+    notification to see it). When the tablet is offline, they are told that there
+    is no photo. Uses the camera and snapshot button that Kiosk Satellite adds
+    when its camera is turned on.
   domain: automation
   source_url: https://github.com/davidteles/ha-wall-panel-kit/blob/main/blueprints/automation/kiosk_satellite/alarm_camera_photo.yaml
   input:
@@ -50,6 +51,20 @@ triggers:
     to: triggered
 
 actions:
+  - if:
+      - condition: template
+        value_template: "{{ states(camera) in ['unavailable', 'unknown'] }}"
+    then:
+      - repeat:
+          for_each: "{{ notify_actions }}"
+          sequence:
+            - action: "{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "📷 Alarm, but no photo"
+                message: "The alarm went off at {{ now().strftime('%H:%M') }}. The tablet's camera is offline."
+                data: { tag: alarm-photo, push: { interruption-level: time-sensitive } }
+      - stop: The camera is offline
   - if:
       - condition: template
         value_template: "{{ snapshot_button | count > 0 }}"

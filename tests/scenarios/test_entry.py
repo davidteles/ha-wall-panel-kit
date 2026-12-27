@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from .conftest import settle
@@ -51,6 +51,13 @@ async def ring(hass, event_type="ring", at="2026-11-19T10:00:00.000+00:00"):
     await settle(hass)
 
 
+async def tap(hass, message, title):
+    """Press a button of a phone notification."""
+    action = next(a["action"] for a in message.data["data"]["actions"] if a["title"] == title)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await settle(hass)
+
+
 async def test_ring_opens_the_popup_and_notifies(hass, entry):
     await ring(hass)
     assert hass.states.get(RINGING).state == "on"
@@ -67,14 +74,13 @@ async def test_ring_opens_the_popup_and_notifies(hass, entry):
     assert msg["title"] == "🔔 Someone at the building door"
     assert msg["data"]["image"] == f"/api/camera_proxy/{CAMERA}"
     assert msg["data"]["push"] == {"interruption-level": "time-sensitive"}
-    assert [a["action"] for a in msg["data"]["actions"]] == ["ENTRY_OPEN_0", "ENTRY_OPEN_1"]
+    assert [a["title"] for a in msg["data"]["actions"]] == ["Open building door", "Open gate"]
     assert all(a["authenticationRequired"] for a in msg["data"]["actions"]), "Face ID before opening"
 
 
 async def test_phone_open_pulses_the_relay_and_closes_everything(hass, entry, later):
     await ring(hass)
-    hass.bus.async_fire("mobile_app_notification_action", {"action": "ENTRY_OPEN_0"})
-    await settle(hass)
+    await tap(hass, entry["phone"][0], "Open building door")
     assert len(entry["relay_on"]) == 1 and entry["relay_on"][0].data["entity_id"] in ([RELAY], RELAY)
     assert not entry["relay_off"], "the relay stays on for the pulse"
     await later(seconds=1.5)
@@ -217,3 +223,34 @@ async def test_tablet_header_says_only_what_is_confirmed(hass, freezer, confirm,
     assert Template(header["primary"], hass).async_render() == expected
     freezer.tick(timedelta(seconds=40))
     assert Template(header["primary"], hass).async_render() == "Someone's at the door"
+
+
+async def test_a_phone_button_opens_only_its_own_door(hass, blueprints):
+    """Two doorbells, two automations: Open on one of them must never open the other door."""
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"street": {}, "flat": {}}})
+    opened = async_mock_service(hass, "button", "press")
+    phone = async_mock_service(hass, "notify", "phone")
+    for door in ("street", "flat"):
+        hass.states.async_set(f"binary_sensor.{door}_bell", "off")
+        hass.states.async_set(f"button.{door}_door", "unknown")
+    await blueprints(
+        scripts={f"open_{door}": {"alias": f"{door} door", "use_blueprint": {"path": "entry/entry_open.yaml", "input": {
+            "door_name": door, "opener": f"button.{door}_door"}}} for door in ("street", "flat")},
+        automations=[{"alias": f"{door} bell", "use_blueprint": {"path": "entry/entry_ring.yaml", "input": {
+            "name": door, "ring": [f"binary_sensor.{door}_bell"], "ringing": f"input_boolean.{door}",
+            "doors": [f"script.open_{door}"], "notify_action": "notify.phone"}}} for door in ("street", "flat")])
+    hass.states.async_set("binary_sensor.flat_bell", "on")
+    await settle(hass)
+    await tap(hass, phone[0], "Open flat door")
+    assert [call.data["entity_id"] for call in opened] == [["button.flat_door"]]
+
+
+async def test_a_restart_during_a_ring_clears_the_red_card(hass, blueprints):
+    hass.set_state(CoreState.not_running)
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"entry_ringing": {}}})
+    await blueprints(automations=[{"alias": "entry ring", "use_blueprint": {"path": "entry/entry_ring.yaml", "input": {
+        "ring": [BELL], "ringing": RINGING}}}])
+    await hass.services.async_call("input_boolean", "turn_on", {"entity_id": RINGING}, blocking=True)
+    await hass.async_start()
+    await settle(hass)
+    assert hass.states.get(RINGING).state == "off"

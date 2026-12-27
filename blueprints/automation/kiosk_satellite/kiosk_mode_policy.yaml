@@ -30,6 +30,12 @@ triggers:
     entity_id: !input kiosk_switch
     to: "off"
     id: "off"
+  - alias: The tablet is back and may have missed "Always off"
+    trigger: state
+    entity_id: !input kiosk_switch
+    from: unavailable
+    to: "on"
+    id: back
   - trigger: state
     entity_id: !input policy
     id: policy

@@ -5,7 +5,8 @@ blueprint:
     counts down, a Leaving timer runs or the voice assistant is talking, so the
     screensaver or screen-off never hides what you need. It lets go 20 seconds
     after everything is over, and only if it was this automation that held it
-    (a manual hold is left alone).
+    (a manual hold is left alone). It also catches up after a restart of Home
+    Assistant, and when the tablet was offline at that moment.
   domain: automation
   source_url: https://github.com/davidteles/ha-wall-panel-kit/blob/main/blueprints/automation/kiosk_satellite/keep_awake.yaml
   input:
@@ -36,14 +37,12 @@ blueprint:
 mode: restart
 
 variables:
+  hold_switch: !input hold_switch
+  held_flag: !input held_flag
   screen_light: !input screen_light
   alarm: !input alarm
   timers: !input timers
   satellites: !input satellites
-  busy_template: >-
-    {{ (alarm | select('is_state', ['pending', 'arming', 'triggered']) | list | count) > 0
-       or (timers | select('is_state', 'active') | list | count) > 0
-       or (satellites | select('is_state', ['listening', 'processing', 'responding']) | list | count) > 0 }}
 
 triggers:
   - trigger: state
@@ -52,18 +51,33 @@ triggers:
     entity_id: !input timers
   - trigger: state
     entity_id: !input satellites
+  - trigger: homeassistant
+    event: start
+  - alias: The tablet is back and may have missed something
+    trigger: state
+    entity_id: !input hold_switch
+    from: unavailable
 
 actions:
+  - variables:
+      busy: >-
+        {{ (alarm | select('is_state', ['pending', 'arming', 'triggered']) | list | count) > 0
+           or (timers | select('is_state', 'active') | list | count) > 0
+           or (satellites | select('is_state', ['listening', 'processing', 'responding']) | list | count) > 0 }}
   - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ busy_template }}"
+      - alias: Something is going on → hold the screen on
+        conditions: "{{ busy }}"
         sequence:
-          - action: input_boolean.turn_on
-            target: { entity_id: !input held_flag }
-          - action: switch.turn_on
-            target: { entity_id: !input hold_switch }
-            continue_on_error: true
+          - alias: Not when somebody already holds it by hand, and not while the tablet is offline
+            if:
+              - condition: template
+                value_template: "{{ is_state(hold_switch, 'off') }}"
+            then:
+              - action: input_boolean.turn_on
+                target: { entity_id: !input held_flag }
+              - action: switch.turn_on
+                target: { entity_id: !input hold_switch }
+                continue_on_error: true
           - if:
               - condition: template
                 value_template: "{{ screen_light | count > 0 }}"
@@ -71,17 +85,13 @@ actions:
               - action: light.turn_on
                 target: { entity_id: !input screen_light }
                 continue_on_error: true
-      - conditions:
-          - condition: state
-            entity_id: !input held_flag
-            state: "on"
+      - alias: It's over, and this automation held it → let go
+        conditions: "{{ is_state(held_flag, 'on') }}"
         sequence:
           - delay: { seconds: 20 }
-          - condition: template
-            value_template: >-
-              {{ not ((alarm | select('is_state', ['pending', 'arming', 'triggered']) | list | count) > 0
-                 or (timers | select('is_state', 'active') | list | count) > 0
-                 or (satellites | select('is_state', ['listening', 'processing', 'responding']) | list | count) > 0) }}
+          - alias: Still offline → try again when the tablet is back
+            condition: template
+            value_template: "{{ states(hold_switch) not in ['unavailable', 'unknown'] }}"
           - action: switch.turn_off
             target: { entity_id: !input hold_switch }
             continue_on_error: true

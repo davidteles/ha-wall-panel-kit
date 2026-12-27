@@ -5,6 +5,7 @@ blueprint:
     satellite or a Siri shortcut — and it appears on the wall panel, with who
     left it when Home Assistant knows the device. The note clears itself after
     a set time (or when you tap it on the panel and clear the Text helper).
+    When Home Assistant restarts, that time starts again.
 
 
     **Create first:** Text helpers "Panel note" (max 255) and "Panel note from".
@@ -28,6 +29,7 @@ mode: queued
 variables:
   note: !input note
   note_from: !input note_from
+  keep_for: !input keep_for
 
 triggers:
   - trigger: conversation
@@ -41,6 +43,19 @@ triggers:
     entity_id: !input note
     for: !input keep_for
     id: expired
+  - alias: A restart loses the time above, so also look now and then
+    trigger: time_pattern
+    minutes: /15
+    id: expired
+
+conditions:
+  - alias: A new note, or one that has been up long enough
+    condition: template
+    value_template: >-
+      {{ trigger.id == 'voice'
+         or (states(note) not in ['', 'unknown', 'unavailable']
+             and now() - states[note].last_changed
+                 >= (timedelta(**keep_for) if keep_for is mapping else as_timedelta(keep_for | string))) }}
 
 actions:
   - choose:
@@ -58,7 +73,7 @@ actions:
             target: { entity_id: "{{ note }}" }
             data: { value: "{{ (trigger.slots.message | trim)[:255] }}" }
           - set_conversation_response: "Done — it's on the wall panel."
-      - conditions: "{{ trigger.id == 'expired' and states(note) not in ['', 'unknown', 'unavailable'] }}"
+      - conditions: "{{ trigger.id == 'expired' }}"
         sequence:
           - action: input_text.set_value
             target: { entity_id: "{{ note }}" }

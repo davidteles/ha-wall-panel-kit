@@ -3,7 +3,8 @@ blueprint:
   description: >-
     If your wall panel hides the header and sidebar (kiosk mode) unless an
     "admin" toggle is on, this turns the toggle off again after a while — so
-    the panel never stays unlocked because someone forgot.
+    the panel never stays unlocked because someone forgot. After a restart of
+    Home Assistant it is off right away.
   domain: automation
   source_url: https://github.com/davidteles/ha-wall-panel-kit/blob/main/blueprints/automation/admin_timeout.yaml
   input:
@@ -22,6 +23,14 @@ triggers:
     entity_id: !input admin
     to: "on"
     for: !input after
+  - alias: A restart loses the time above, so don't wait for it
+    trigger: homeassistant
+    event: start
+
+conditions:
+  - condition: state
+    entity_id: !input admin
+    state: "on"
 
 actions:
   - action: input_boolean.turn_off
